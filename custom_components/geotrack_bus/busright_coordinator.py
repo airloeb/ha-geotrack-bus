@@ -246,6 +246,20 @@ class RouteStatus:
         return bool(self.route and self.route.active)
 
     @property
+    def driver(self) -> str | None:
+        """Who is driving, by the id signed in on the tablet when there is one.
+
+        The position document is read every poll and the route only every two
+        minutes, so the document knows first. Between runs it still names the
+        last run's driver, so it only counts for the run in progress.
+        """
+        if self.route is None:
+            return None
+        raw = self.position.raw if self.position else {}
+        same_run = raw.get("sessionId") == self.route.session_id
+        return self.route.driver_name(raw.get("driverId") if same_run else None)
+
+    @property
     def stop_count(self) -> int:
         """Stops on the route."""
         return len(self.route.stops) if self.route else 0

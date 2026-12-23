@@ -284,7 +284,7 @@ One device per route:
 | Entity | Notes |
 | --- | --- |
 | `device_tracker.busright_<route>` | live position from the driver's tablet |
-| `sensor.busright_<route>_driver` | |
+| `sensor.busright_<route>_driver` | whoever is signed in to the run, substitutes included |
 | `sensor.busright_<route>_last_report` | when the tablet last sent a position |
 | `binary_sensor.busright_<route>_running` | BusRight says a run is in progress |
 | `sensor.busright_<route>_speed` | the tablet's GPS speed |
@@ -371,6 +371,11 @@ Either way:
 The route is re-read every two minutes, which is also how soon a run starting
 or ending is noticed. During a run the position is polled at the configured
 interval. `sensor.busright_<route>_speed` is the tablet's GPS speed.
+
+**The driver** is whoever is signed in to the run, matched by id against the
+route's regular driver and its substitutes. If the id matches none of them, no
+name is given rather than the wrong one. Between runs it is the substitute
+BusRight has on the route, or else the regular driver.
 
 **Diagnostics.** While a run is on, every distinct position document and the
 route's run-time fields are kept in memory (the last 600 changes), next to what
