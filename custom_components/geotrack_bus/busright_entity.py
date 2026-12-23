@@ -167,7 +167,7 @@ ROUTE_SENSORS: tuple[BusRightSensorDescription, ...] = (
         key="driver",
         translation_key="driver",
         icon="mdi:card-account-details-outline",
-        value_fn=lambda s: s.route.driver if s.route else None,
+        value_fn=lambda s: s.driver,
     ),
     BusRightSensorDescription(
         key="last_report",
@@ -249,7 +249,7 @@ STOP_SENSORS: tuple[BusRightSensorDescription, ...] = (
         icon="mdi:sign-direction",
         value_fn=lambda s: s.route.name if s.route else s.watched.name,
         attributes_fn=lambda s: {
-            "driver": s.route.driver if s.route else None,
+            "driver": s.driver,
             "schedule": s.route.schedule_type if s.route else None,
         },
     ),
@@ -482,7 +482,7 @@ class BusRightTracker(BusRightRouteEntity, TrackerEntity):
         position = status.position
         return {
             "route": status.watched.name,
-            "driver": status.route.driver if status.route else None,
+            "driver": status.driver,
             "running": status.running,
             "position_stale": status.position_stale,
             "position_age_minutes": _minutes(status),

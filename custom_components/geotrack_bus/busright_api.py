@@ -133,9 +133,29 @@ STATIC_STOP_KEYS = frozenset({
 # Route fields that are bulky, personal, or already parsed; left out of the
 # record of what else the route carries.
 UNRECORDED_ROUTE_KEYS = frozenset({
-    "stops", "overviewPolyline", "assignedDriver", "startLocation",
-    "endLocation", "editLockedBy",
+    "stops", "overviewPolyline", "assignedDriver", "subDriver", "subDrivers",
+    "startLocation", "endLocation", "editLockedBy",
 })
+
+
+@dataclass(frozen=True)
+class Driver:
+    """Someone BusRight lists as driving a route."""
+
+    name: str
+    # The same person goes by several ids in different parts of the payload.
+    ids: frozenset[str]
+
+    @classmethod
+    def from_json(cls, raw: Any) -> Driver | None:
+        """Build from any of BusRight's driver records, if it names someone."""
+        if not isinstance(raw, dict):
+            return None
+        name = str(raw.get("preferredName") or raw.get("fullName") or "").strip()
+        if not name:
+            return None
+        keys = ("id", "uid", "firebaseId")
+        return cls(name, frozenset(str(raw[key]) for key in keys if raw.get(key)))
 
 
 @dataclass
@@ -147,13 +167,39 @@ class Route:
     active: bool
     session_id: str | None
     db_path: str | None
-    driver: str | None
+    # The regular driver. A substitute is listed separately, so this is not
+    # necessarily who is at the wheel; see ``driver_name``.
+    driver: Driver | None
     schedule_type: str | None
     stops: list[RouteStop] = field(default_factory=list)
+    # The substitute BusRight has on the route now, if any, and everyone on its
+    # list of substitutes for the route.
+    substitute: Driver | None = None
+    substitutes: tuple[Driver, ...] = ()
+    # Who is signed in to the run in progress.
+    driver_id: str | None = None
     # Everything else the route carries, kept for diagnostics: BusRight's own
     # ETA is somewhere, and this is where to look for it.
     extra: dict[str, Any] = field(default_factory=dict)
     stop_extra: list[dict[str, Any]] = field(default_factory=list)
+
+    def driver_name(self, driver_id: str | None = None) -> str | None:
+        """Who is driving, as far as BusRight says.
+
+        During a run BusRight gives the id of whoever signed in to drive it
+        (``driver_id``, or the fresher one from the position document). That
+        settles it: an id matching nobody on the route means someone else is
+        driving, and no name is better than the wrong one. Without an id, the
+        substitute is expected in place of the regular driver.
+        """
+        signed_in = (driver_id or self.driver_id) if self.active else None
+        if signed_in:
+            for driver in (self.substitute, self.driver, *self.substitutes):
+                if driver and signed_in in driver.ids:
+                    return driver.name
+            return None
+        expected = self.substitute or self.driver
+        return expected.name if expected else None
 
     @classmethod
     def from_json(cls, route_id: str, payload: Any) -> Route:
@@ -163,7 +209,12 @@ class Route:
         if not isinstance(data, dict):
             data = (detail.get("data") or {}).get("routeData") or {}
         status = data.get("status") if isinstance(data.get("status"), dict) else {}
-        driver = data.get("assignedDriver") or {}
+        listed = detail.get("subDrivers") or data.get("subDrivers")
+        substitutes = [
+            Driver.from_json(entry.get("driver"))
+            for entry in (listed if isinstance(listed, list) else [])
+            if isinstance(entry, dict)
+        ]
 
         stops: list[RouteStop] = []
         stop_extra: list[dict[str, Any]] = []
@@ -195,11 +246,17 @@ class Route:
             active=bool(status.get("isActive")),
             session_id=status.get("sessionId"),
             db_path=data.get("dbPath"),
-            driver=driver.get("preferredName") or driver.get("fullName") or None,
+            driver=Driver.from_json(data.get("assignedDriver")),
             schedule_type=data.get("scheduleType"),
             stops=stops,
+            substitute=Driver.from_json(data.get("subDriver")),
+            substitutes=tuple(driver for driver in substitutes if driver),
+            driver_id=status.get("driverId"),
             extra={
-                **{k: v for k, v in detail.items() if k not in ("routeData", "data")},
+                **{
+                    k: v for k, v in detail.items()
+                    if k not in ("routeData", "data", *UNRECORDED_ROUTE_KEYS)
+                },
                 **{k: v for k, v in data.items() if k not in UNRECORDED_ROUTE_KEYS},
             },
             stop_extra=stop_extra,
